@@ -1,0 +1,9 @@
+.codex
+.github
+README.md
+.env
+.env.example
+compose-frps.yml
+compose-frpc.yml
+frp-dist
+*.tar.gz

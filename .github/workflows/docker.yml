@@ -1,0 +1,102 @@
+name: docker
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+      - "frp-v*"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      frp_version:
+        description: "frp release version to build, for example v0.68.0"
+        required: false
+        default: "v0.68.0"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Resolve build variables
+        id: vars
+        shell: bash
+        run: |
+          set -euo pipefail
+          frp_version='${{ github.event.inputs.frp_version || '' }}'
+          if [ -z "$frp_version" ]; then
+            case "${GITHUB_REF_TYPE:-}" in
+              tag)
+                case "${GITHUB_REF_NAME:-}" in
+                  frp-v*) frp_version="${GITHUB_REF_NAME#frp-}" ;;
+                  *) ;;
+                esac
+                ;;
+              *)
+                ;;
+            esac
+          fi
+          if [ -z "$frp_version" ]; then
+            frp_version="$(sed -n 's/^ARG FRP_VERSION=//p' Dockerfile | head -n 1)"
+          fi
+          build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "frp_version=$frp_version" >> "$GITHUB_OUTPUT"
+          echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.vars.outputs.frp_version }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: mode=max
+          sbom: true
+          build-args: |
+            FRP_VERSION=${{ steps.vars.outputs.frp_version }}
+            BUILD_DATE=${{ steps.vars.outputs.build_date }}
+            VCS_REF=${{ github.sha }}

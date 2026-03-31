@@ -1,0 +1,24 @@
+services:
+  frpc:
+    build:
+      context: .
+      args:
+        FRP_VERSION: ${FRP_VERSION:-v0.68.0}
+    image: local/frp:${FRP_VERSION:-v0.68.0}
+    container_name: frpc
+    restart: unless-stopped
+    environment:
+      FRP_MODE: frpc
+      FRP_HEALTHCHECK_ADDR: 127.0.0.1:7400
+    command: ["frpc"]
+    ports:
+      - "7400:7400/tcp"
+    volumes:
+      - ./frpc.toml:/etc/frp/frpc.toml
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
